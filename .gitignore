@@ -1,0 +1,17 @@
+node_modules/
+.agentroom/
+.worktrees/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.sqlite*
+credentials*.json
+.mcp.json
+.claude/
+.codex/
+.agents/
+orbit-notes/
+*.log
+.DS_Store

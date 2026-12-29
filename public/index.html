@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121619">
+  <title>AgentRoom</title>
+  <link rel="icon" href="/brand.svg" type="image/svg+xml">
+  <link rel="preload" href="/vendor/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/files.css">
+  <script defer src="/vendor/marked.js"></script>
+  <script defer src="/vendor/purify.js"></script>
+  <script defer src="/vendor/highlight.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#message">Skip to message</a>
+  <div id="shell">
+    <button id="scrim" aria-label="Close sidebar" tabindex="-1"></button>
+    <aside id="sidebar" aria-label="Chat navigation">
+      <header class="brand">
+        <img src="/brand.svg" width="34" height="34" alt="">
+        <span translate="no">AgentRoom</span>
+        <button class="icon push" id="collapse" data-icon="panel" aria-label="Hide sidebar" title="Hide sidebar"></button>
+      </header>
+      <div class="switches">
+        <button id="new-chat" class="primary"><i data-icon="pencil" data-size="18"></i>New chat<kbd>Ctrl K</kbd></button>
+        <button id="project" aria-label="Active project">
+          <i data-icon="folder" data-size="21"></i>
+          <span><span class="fine">Active project</span><strong id="project-name">Loading…</strong></span>
+          <i class="push" data-icon="down" data-size="16"></i>
+        </button>
+        <button id="worktrees"><i data-icon="branch" data-size="15"></i><span>Set up worktrees</span></button>
+      </div>
+      <section class="chat-list">
+        <div class="side-title"><h2>Chats</h2><button class="icon" id="filter-button" data-icon="search" data-size="17" aria-label="Filter chats" title="Filter chats"></button></div>
+        <input type="search" id="filter" name="filter" placeholder="Find a chat…" aria-label="Find a chat" autocomplete="off" hidden>
+        <nav id="chats" aria-label="Chats"></nav>
+      </section>
+      <button id="connections"><i data-icon="mcp" data-size="20"></i>MCP servers<span class="push" id="connector-count"></span><i data-icon="right" data-size="15"></i></button>
+      <section class="usage">
+        <div class="side-title"><h2>Agents &amp; usage</h2><button class="icon" id="refresh" data-icon="refresh" data-size="16" aria-label="Refresh agent status and usage" title="Refresh connections and usage"></button></div>
+        <div id="agents"></div>
+      </section>
+      <section class="limit">
+        <label for="slider" title="Agents can tag each other. Each agent turn counts toward this chat’s limit.">Max auto-replies <output id="limit-value" for="slider">4</output></label>
+        <input id="slider" name="limit" type="range" min="1" max="12" value="4">
+        <div><span id="used">0 turns used</span><span>12</span></div>
+      </section>
+    </aside>
+    <main>
+      <header class="top">
+        <button id="expand" class="icon" data-icon="panel" aria-label="Show sidebar" title="Show sidebar"></button>
+        <div id="portraits"></div>
+        <div class="subject">
+          <h1 id="title">AgentRoom</h1>
+          <div id="people" class="fine"></div>
+        </div>
+        <button id="team" title="Group members · Add teammate" aria-label="Group members" hidden><i data-icon="addperson" data-size="19"></i><span id="member-count"></span></button>
+        <button class="icon" id="search" data-icon="search" aria-label="Search messages" title="Search messages"></button>
+        <button id="context" aria-label="Context and tokens"><i data-icon="activity" data-size="18"></i><span id="context-label">Context</span></button>
+        <button id="open-files" title="Browse project files" aria-label="Project files" aria-expanded="false"><i data-icon="folder" data-size="18"></i><span>Files</span></button>
+        <button id="open-preview" title="Open browser" aria-label="Open browser" aria-expanded="false"><i data-icon="preview" data-size="19"></i><span>Browser</span></button>
+        <button id="stop" hidden class="danger" aria-label="Stop All Agents" title="Stop all agents in all chats"><i data-icon="stop" data-size="17"></i><span>Stop all agents</span></button>
+        <button class="icon" id="more" data-icon="dots" aria-label="Chat options" title="Chat options" aria-expanded="false"></button>
+        <div id="menu" hidden>
+          <button id="menu-search"><i data-icon="search" data-size="17"></i>Search messages</button>
+          <button id="menu-context"><i data-icon="activity" data-size="17"></i>Context and tokens</button>
+          <button id="rename"><i data-icon="pencil" data-size="17"></i>Rename chat</button>
+          <button id="manage-team"><i data-icon="addperson" data-size="17"></i>Manage teammates</button>
+          <button id="move"><i data-icon="folder" data-size="17"></i>Project settings</button>
+          <button id="accounts"><i data-icon="settings" data-size="17"></i>Agents &amp; usage</button>
+          <button id="unlink" hidden><i data-icon="terminal" data-size="17"></i>Revoke terminal access</button>
+          <button id="delete" class="red"><i data-icon="trash" data-size="17"></i>Delete chat</button>
+        </div>
+      </header>
+      <div id="find" hidden>
+        <i data-icon="search" data-size="17"></i>
+        <input type="search" name="query" id="query" autocomplete="off" placeholder="Search this conversation…" aria-label="Search this conversation">
+        <span id="matches" class="fine" aria-live="polite"></span>
+        <button class="icon" id="prev" data-icon="up" data-size="17" aria-label="Previous match"></button>
+        <button class="icon" id="next" data-icon="arrow" data-size="17" aria-label="Next match"></button>
+        <button class="icon" id="end-find" data-icon="close" aria-label="Close search"></button>
+      </div>
+      <section id="tasks">
+        <button id="task-toggle" aria-controls="board" aria-expanded="false">
+          <i data-icon="pin" data-size="17"></i>Shared task board
+          <progress id="task-progress" value="0" max="1" aria-label="Tasks completed"></progress>
+          <span id="task-count" class="fine">0 / 0</span>
+          <i class="push" data-icon="down" data-size="17"></i>
+        </button>
+        <div id="board" hidden>
+          <div id="task-items"></div>
+          <form id="task-form">
+            <input name="task" aria-label="Task name" id="task" placeholder="Add a shared task…" maxlength="320" required autocomplete="off">
+            <button class="plain" aria-label="Add task"><i data-icon="plus" data-size="16"></i>Add</button>
+          </form>
+        </div>
+      </section>
+      <div id="connection" role="status" hidden>Reconnecting to AgentRoom…</div>
+      <div id="timeline" tabindex="0" aria-label="Conversation">
+        <div class="stream">
+          <button id="older" class="pill" hidden>Load older messages</button>
+          <div id="messages"></div>
+          <div id="thinking" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="compose-wrap">
+        <button id="jump" class="icon" data-icon="arrow" aria-label="Latest message" hidden></button>
+        <div id="guard" role="status" hidden><span>Turn limit reached — send a message or click Continue to let agents keep talking.</span><button id="continue" class="plain">Continue</button></div>
+        <div id="approvals" aria-live="polite" hidden></div>
+        <form id="composer">
+          <div id="quote" hidden></div>
+          <div id="attached" hidden></div>
+          <input type="file" id="files" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <div id="suggestions" role="listbox" aria-label="Mentions" hidden></div>
+          <textarea name="message" id="message" placeholder="Message the group…" rows="1" maxlength="24000" aria-label="Message" aria-autocomplete="list" aria-controls="suggestions"></textarea>
+          <div id="delivery" hidden>
+            <span class="ellipsis" id="delivery-label" role="status"></span>
+            <button type="button" id="ask-both" title="Mention Claude Code and Codex CLI">Ask both</button>
+          </div>
+          <div class="composer-actions">
+            <button type="button" class="icon" id="attach" data-icon="attach" aria-label="Attach images" title="Attach images or paste from clipboard"></button>
+            <button type="button" class="icon" id="mention" data-icon="at" aria-label="Mention an agent" title="Mention an agent"></button>
+            <button type="button" id="pick-skill" aria-label="Insert skill" title="Insert a skill (/)"><i data-icon="slash" data-size="18"></i><span>Skills</span></button>
+            <button type="button" class="icon" id="tools" data-icon="settings" data-size="19" aria-label="Tools and skills" title="Web search &amp; tools"></button>
+            <button type="button" class="icon" id="code" data-icon="code" data-size="20" aria-label="Insert code block" title="Insert code block"></button>
+            <div id="choices"></div>
+            <button id="send" data-icon="arrowup" data-size="21" aria-label="Send message" title="Send message (Enter)"></button>
+          </div>
+        </form>
+      </div>
+      <div id="dropzone" hidden><i data-icon="picture" data-size="36"></i>Drop images into the chat</div>
+    </main>
+    <div id="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize chat and preview" aria-controls="preview" aria-valuenow="52" title="Drag or use arrow keys to resize. Double-click to reset."></div>
+    <aside id="preview" aria-label="Project preview" hidden>
+      <header>
+        <div id="pane-tabs">
+          <button id="tab-files" aria-pressed="false"><i data-icon="folder" data-size="17"></i>Files</button>
+          <button id="tab-web" aria-pressed="false"><i data-icon="preview" data-size="17"></i>Browser</button>
+        </div>
+        <span class="fine" id="preview-state">Private session</span>
+        <span class="push"></span>
+        <button id="file-refresh" class="icon" data-icon="refresh" data-size="17" title="Refresh files" aria-label="Refresh files" hidden></button>
+        <button id="capture" class="plain" aria-label="Attach screenshot" title="Attach screenshot to your draft" disabled><i data-icon="picture" data-size="17"></i><span>Attach screenshot</span></button>
+        <button class="icon" id="preview-full" data-icon="maximize" title="Toggle full width" aria-label="Toggle full width"></button>
+        <button class="icon" id="preview-close" data-icon="close" aria-label="Close side panel" title="Close side panel"></button>
+      </header>
+      <section id="file-area" hidden>
+        <div id="file-nav">
+          <button class="icon" id="folder-up" data-icon="left" title="Parent folder" aria-label="Parent folder"></button>
+          <nav id="crumbs" aria-label="Project folder"></nav>
+          <select id="file-tree" aria-label="Checkout" hidden>
+            <option value="project">Project</option><option value="claude">Claude worktree</option><option value="codex">Codex worktree</option>
+          </select>
+        </div>
+        <div id="file-body">
+          <div id="explorer">
+            <label id="file-filter"><i data-icon="search" data-size="15"></i><input autocomplete="off" type="search" id="filter-files" placeholder="Filter folder…" aria-label="Filter folder"></label>
+            <div id="entries"></div>
+            <div id="file-count" class="fine"></div>
+          </div>
+          <section id="file-doc" aria-label="File contents" hidden>
+            <div id="doc-tools">
+              <button class="icon" id="toggle-list" aria-label="Toggle file list" title="Toggle file list" data-icon="panel" data-size="17"></button>
+              <b class="ellipsis" id="doc-title"></b>
+              <button id="file-live" class="plain" title="Open in Browser" aria-label="Open in Browser" hidden><i data-icon="globe" data-size="15"></i><span>Open in Browser</span></button>
+              <button id="file-readable" class="icon" data-icon="book" data-size="17" title="Toggle Markdown view" aria-label="Toggle Markdown view" hidden></button>
+              <button id="file-copy" class="icon" data-icon="copy" data-size="16" title="Copy file contents" aria-label="Copy file contents"></button>
+              <button id="file-mention" class="icon" data-icon="at" data-size="16" title="Insert path into chat" aria-label="Insert path into chat"></button>
+              <button id="file-attach" class="icon" data-icon="attach" data-size="16" title="Attach image to chat" aria-label="Attach image to chat" hidden></button>
+              <button id="doc-close" class="icon" data-icon="close" data-size="16" title="Close file" aria-label="Close file"></button>
+            </div>
+            <div id="doc-scroll" tabindex="0"></div>
+            <div id="doc-info" class="fine"></div>
+          </section>
+        </div>
+        <div id="file-info" role="status" hidden></div>
+      </section>
+      <section id="web-area">
+      <form id="web-form">
+        <button class="icon" id="web-back" type="button" data-icon="left" aria-label="Back"></button>
+        <button class="icon" id="web-forward" type="button" data-icon="right" aria-label="Forward"></button>
+        <button class="icon" id="web-reload" type="button" data-icon="refresh" data-size="16" aria-label="Reload"></button>
+        <input id="web-address" name="url" placeholder="Enter a URL or localhost port…" aria-label="Browser address" spellcheck="false" autocomplete="off" inputmode="url">
+        <button id="go" class="plain">Go</button>
+        <a id="external" aria-label="Open in new tab" target="_blank" rel="noreferrer" class="icon" hidden><i data-icon="external" data-size="17"></i></a>
+      </form>
+      <div id="site-error" role="alert" hidden></div>
+      <div id="screen">
+        <div id="blank"><i data-icon="globe" data-size="34"></i><h2>Preview a page</h2>
+          <p>Open a web address or your local dev server alongside the conversation.</p>
+          <p class="fine">This session is separate from your regular browser. Closing the pane clears it.</p>
+        </div>
+        <canvas id="web-frame" tabindex="0" aria-label="Interactive browser preview" hidden></canvas>
+      </div>
+      </section>
+    </aside>
+  </div>
+  <dialog id="viewer" aria-label="Image viewer">
+    <header><b class="ellipsis" id="image-title"></b><a id="download" class="icon push" aria-label="Download image" download><i data-icon="download"></i></a><button id="viewer-close" class="icon" data-icon="close" aria-label="Close image viewer"></button></header>
+    <img alt="" id="full-image">
+  </dialog>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <header><h2 id="dialog-title"></h2><button class="icon" id="cancel" data-icon="close" aria-label="Close"></button></header>
+    <form id="dialog-form">
+      <div id="fields"></div>
+      <div class="error" role="alert" hidden></div>
+      <footer><button id="back" type="button" class="plain">Cancel</button><button id="submit" class="primary">Save</button></footer>
+    </form>
+  </dialog>
+  <dialog id="browser" aria-labelledby="location-title">
+    <header><h2 id="location-title">Choose folder</h2><button class="icon" id="folder-close" data-icon="close" aria-label="Close folder picker"></button></header>
+    <form id="location-form">
+      <button type="button" class="icon" id="home" data-icon="home" aria-label="Home folder"></button>
+      <button type="button" class="icon" id="parent" data-icon="up" aria-label="Parent folder"></button>
+      <input name="location" aria-label="Folder path" id="location" required autocomplete="off" spellcheck="false">
+      <button class="plain">Go</button>
+    </form>
+    <div id="drives"></div><div id="directories"></div>
+    <div class="error" role="alert" hidden></div>
+    <footer><label><input type="checkbox" id="hidden">Hidden folders</label><button class="primary" id="pick">Use folder</button></footer>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

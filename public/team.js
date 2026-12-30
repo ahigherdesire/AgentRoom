@@ -51,14 +51,15 @@ export function groupMembers({getState,show,post,toast,preferences,contexts,ment
       tester:'Run tests, reproduce bugs and report concrete failures. Tag the responsible teammate to fix each issue.'
     }
     const engine=member?.engine || 'codex'
-    const choices=['claude','codex'].map(a=>'<label><input type="radio" name="engine" value="'+a+'" '+(a===engine?'checked':'')+'>'+avatar(a,true)+names[a]+'</label>').join('')
+    const engines=['claude','codex',...getState().providers.filter(p=>p.ready).map(p=>p.id)]
+    const choices=engines.map(a=>'<label><input type="radio" name="engine" value="'+a+'" '+(a===engine?'checked':'')+'>'+avatar(a,true)+names[a]+'</label>').join('')
     show(member?'Edit teammate':'Add teammate',
       (member?'':'<div class="presets">'+Object.keys(presets).map(name=>'<button class="plain" type="button" data-preset="'+name+'">'+name+'</button>').join('')+'</div>')+
       '<div><label for="handle">Chat handle</label><div class="handle">'+icon('at',17)+'<input required id="handle" name="handle" maxlength="24" placeholder="reviewer" autocomplete="off" pattern="[A-Za-z][A-Za-z0-9_\\-]{0,23}" value="'+(member?.handle || '')+'" '+(member?'readonly':'')+'></div></div>'+
       (!member?'<fieldset><legend>Run with</legend><div class="modes engines">'+choices+'</div></fieldset>':'')+
       '<div><label for="role">Role and instructions</label><textarea name="role" id="role" required maxlength="1800" rows="4" placeholder="What should this teammate own?">'+esc(member?.role)+'</textarea></div>'+
       (!member?'<div><label for="first-task">First task <span class="fine">Optional</span></label><textarea name="assignment" id="first-task" rows="2" maxlength="8000" placeholder="Send a task now, or mention them later…"></textarea></div>':'')+
-      '<p class="hint">This member uses the selected CLI subscription, permissions and project folder. You can choose a separate model and effort in Group members.</p>',
+      '<p class="hint">Each teammate uses its selected account. API turns send chat context to the provider and may incur charges. You can set a separate model and effort in Group members.</p>',
       member?'Save role':'Add teammate',async data=>{
         const {handle}=await post('member',{room:chat.id,handle:data.handle,engine:member?.engine || data.engine,role:data.role,edit:!!member,active:member?!!member.active:true})
         if (data.assignment?.trim()) {
@@ -74,6 +75,11 @@ export function groupMembers({getState,show,post,toast,preferences,contexts,ment
         }
         toast(member?'Role updated.':'@'+handle+' joined the group.')
       })
+    for (const radio of $('fields').querySelectorAll('[name=engine]')) radio.onchange=()=>{
+      if (['claude','codex'].includes(radio.value)) return
+      if (!$('handle').value) $('handle').value=radio.value
+      if (!$('role').value) $('role').value='Help with the project and review changes when asked.'
+    }
     for (const b of $('fields').querySelectorAll('[data-preset]')) b.onclick=()=>{
       $('handle').value=b.dataset.preset
       $('role').value=presets[b.dataset.preset]

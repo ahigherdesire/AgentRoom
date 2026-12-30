@@ -1,12 +1,14 @@
 import { $, esc, names } from './render.js'
 import { icon, avatar } from './icons.js'
+import { providerFor } from './providers.js'
 
 const nice = name => ({ xhigh:'Extra high', max:'Max', '':'Auto' })[name] || name.charAt(0).toUpperCase()+name.slice(1)
 const short = model => model.replace(/^gpt-/,'GPT-').replace(/^claude-/,'').replaceAll('_',' ')
 export function choiceButtons(state) {
   const agents = state.chat.mode === 'both' ? ['claude','codex'] : [state.chat.mode]
   return agents.map(who => {
-    const { model,effort } = state.settings[who]
+    const { effort } = state.settings[who]
+    const model=state.settings[who].model || providerFor(state,who)?.model
     const label = [model ? nice(short(model)) : names[who], effort && nice(effort)].filter(Boolean).join(' · ')
     return '<button type="button" class="choice" data-model="' + who + '" aria-label="' + names[who] +
       ' model and effort" title="' + esc(label) + ' · Choose model and effort">' + avatar(who,true) + '<span class="ellipsis">' +
@@ -14,9 +16,11 @@ export function choiceButtons(state) {
   }).join('')
 }
 
-export function settings({ api,post,getState,show,toast }) {
+export function settings({ api,post,getState,show,toast,providers }) {
   async function model(who, fresh = false) {
     const state = getState(), room = state.chat.id
+    const remote=providerFor(state,who)
+    if(remote) return providers.choose(who,remote)
     const current = state.settings[who]
     const engine=state.members?.find(m=>m.handle===who)?.engine || who
     show('Model & effort','<div id="model-fields"><div class="detail-title">' + avatar(who) + '<b>' + names[who] +

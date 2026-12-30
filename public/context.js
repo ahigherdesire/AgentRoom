@@ -6,9 +6,9 @@ const line = (label,value) => '<div class="stat"><span>'+label+'</span><strong>'
 function metrics(stats,c) {
   const last=stats?.last
   const p=percent(stats)
-  return '<section class="stats">' + (stats?.model?'<p class="hint">'+esc(stats.model)+'</p>':'')+line('Model context',last ? n(last.total) + ' / ' + n(stats.window) + ' tokens' : 'Awaiting CLI data') +
+  return '<section class="stats">' + (stats?.model?'<p class="hint">'+esc(stats.model)+'</p>':'')+line('Model context',last ? n(last.total) + ' / ' + n(stats.window) + ' tokens' : 'Awaiting usage data') +
     (p!=null ? '<progress max="100" value="'+p+'" aria-label="Context used"></progress><p class="hint">'+p+'% used at last model call · '+n(Math.max(0,stats.window-last.total))+' remaining</p>' :
-    '<p class="hint">The CLI has not reported both the last model call and its window size.</p>') +
+    '<p class="hint">Context percentage needs both a reported token count and a model window size.</p>') +
     line('Turn input',n(stats?.input)) + line('Cached input included',n(stats?.cached)) +
     (stats?.written ? line('Cache writes included',n(stats.written)):'') + line('Turn output',n(stats?.output)) +
     (stats?.reasoning ? line('Reasoning tokens included',n(stats.reasoning)):'') +
@@ -27,9 +27,9 @@ export function contextPanel({getState,api,post,show,toast}) {
     show('Context & tokens','<div class="agent-tabs">'+tabs+'</div><div id="metrics"></div>'+
       '<div class="stats"><b>Next turn · ~'+n(estimate)+' room tokens</b>'+ line('Recent messages ('+c.count+')','~'+n(b.history))+
       line('Saved notes','~'+n(b.summary))+line('Shared tasks','~'+n(b.tasks))+
-      '<p class="hint">About one token per four characters. The next request, images, CLI instructions and tools are extra. Each turn starts a fresh CLI session.</p>'+
+      '<p class="hint">About one token per four characters. The next request, images, instructions and tools are extra.</p>'+
       (c.compacted ? '<p class="hint">Compacted '+esc(new Date(c.compacted).toLocaleString())+'</p><button class="plain" type="button" id="restore">Restore recent history</button>':'')+
-      '</div><div><label class="box"><input id="delegation" type="checkbox" '+(c.delegation?'checked':'')+'>Allow native subagents</label>'+
+      '</div><div '+(['claude','codex'].includes(engine)?'':'hidden')+'><label class="box"><input id="delegation" type="checkbox" '+(c.delegation?'checked':'')+'>Allow native subagents</label>'+
       '<p class="hint">Applies on the next turn. Subagents share this account and may use more tokens.</p></div>'+
       (state.windows && engine==='codex' ? '<div><button type="button" class="plain" id="check-sandbox">Test Windows sandbox</button><p id="sandbox-result" class="hint" role="status"></p></div>':''),
       'Compact context',async()=>{

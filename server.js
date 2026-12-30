@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { basename, join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { homedir } from 'node:os'
 import { root, dataRoot, openDatabase, check, folder, labels } from './lib/database.js'
 import { Dispatcher, atLimit, key } from './lib/dispatch.js'
@@ -19,11 +20,12 @@ import { browserServer } from './lib/browser.js'
 import { report,compact,setDelegation } from './lib/context.js'
 import { command,errorLine } from './lib/process.js'
 import { mountMCP } from './mcp-server.js'
+import { providerId, providerRoutes, profiles, requireProvider, modelId } from './lib/providers.js'
 
 const idSchema = z.string().uuid()
 const handle=z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_-]{0,23}$/,'Use 1–24 letters, numbers, dashes or underscores, starting with a letter.')
 const name = z.string().trim().max(80)
-const mode = z.enum(['both','claude','codex'])
+const mode = z.union([z.enum(['both','claude','codex']),providerId])
 const portNumber = value => z.coerce.number().int().min(0).max(65535).parse(value)
 
 export async function start(options = {}) {
@@ -39,10 +41,30 @@ export async function start(options = {}) {
   const actual = http.address().port
   const origin = 'http://127.0.0.1:' + actual
   const hosts = new Set(['localhost:' + actual, '127.0.0.1:' + actual])
+  // Desktop sessions use an ephemeral port and a private, session-only cookie.
+  // The CLI authenticates independently with a scoped MCP capability.
+  const authorized = req => !options.desktopKey ||
+    (req.method === 'POST' && /^\/mcp\/[a-f0-9]{64}(?:\/(?:claude|codex))?$/.test(req.url)) ||
+    (req.headers.cookie || '').split(/;\s*/).includes('AgentRoom' + actual + '=' + options.desktopKey)
   const allowed = req => hosts.has(req.headers.host) &&
+    authorized(req) &&
     (!req.headers.origin || req.headers.origin === 'http://' + req.headers.host) &&
     !['cross-site','same-site'].includes(req.headers['sec-fetch-site'])
-  const db = openDatabase(options.directory ?? dataRoot, options.project)
+  const storeDir = options.directory ?? dataRoot
+  // Keep a separate OS-backed lock. Opening another copy must never cancel
+  // running jobs in the first one during crash recovery.
+  let lock, db
+  try {
+    mkdirSync(storeDir, { recursive:true, mode:0o700 })
+    lock = new DatabaseSync(join(storeDir, 'instance.sqlite'))
+    lock.exec('BEGIN EXCLUSIVE')
+    db = openDatabase(storeDir, options.project)
+  } catch (error) {
+    lock?.close()
+    http.close()
+    if (error.errcode === 5) throw new Error('AgentRoom is already using this data folder. Close the other window or server first.')
+    throw error
+  }
   const preview = browserServer(actual,db)
   const notify = () => {
     for (const client of ws.clients) {
@@ -73,7 +95,8 @@ export async function start(options = {}) {
     'geist.woff2':'@fontsource-variable/geist/files/geist-latin-wght-normal.woff2',
     'mono.woff2':'@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2',
     'claude.svg':'@lobehub/icons-static-svg/icons/claude.svg',
-    'openai.svg':'@lobehub/icons-static-svg/icons/openai.svg'
+    'openai.svg':'@lobehub/icons-static-svg/icons/openai.svg',
+    'deepseek.svg':'@lobehub/icons-static-svg/icons/deepseek-color.svg'
   }
   for (const [file, path] of Object.entries(publicDeps)) {
     app.get('/vendor/' + file, (req, res) => res.sendFile(join(root, 'node_modules', path)))
@@ -111,11 +134,11 @@ export async function start(options = {}) {
     const participants=db.participants(id)
     const approvals = [...dispatcher.approvals.values()].map(a => a.view)
     for (const job of jobs) {
-      const turn = [...dispatcher.active.values()].find(t => t.agent === job.agent && t.room === job.room)
+      const turn = job.running && [...dispatcher.active.values()].find(t => t.agent === job.agent && t.room === job.room)
       job.engine=db.engine(job.room,job.agent)
       job.activity = turn?.activity || ''
       if (job.room === id && job.running && !turn?.posted) job.trace = turn?.log.snapshot()
-      job.waiting = approvals.some(a => a.room === job.room && a.agent === job.agent)
+      job.waiting = !!job.running && approvals.some(a => a.room === job.room && a.agent === job.agent)
     }
     const recent = db.recent(id, 51)
     return {
@@ -123,6 +146,7 @@ export async function start(options = {}) {
         private: chat.project === join(db.directory, 'chats', id), isolated: db.isolated(chat.project), paused: atLimit(chat), linked: !!(manual_key || manual_codex_key) },
       jobs, approvals: approvals.filter(a => a.room === id), tasks: db.tasks(id), messages: recent.slice(-50), older: recent.length > 50,
       windows:process.platform === 'win32',
+      providers:profiles(db),
       members:db.members(id,true),
       contexts:Object.fromEntries(participants.map(who=>[who,report(db,id,who)])),
       settings:Object.fromEntries(participants.map(who=>[who,db.settings(id,who)])),
@@ -176,7 +200,12 @@ export async function start(options = {}) {
       res.json(result ?? { ok: true })
     })
   }
-  post('create', { mode, title:name, project:z.string().max(4096),newFolder:z.string().trim().max(100).optional() }, body=>{
+  providerRoutes(db,post)
+  post('create', { mode, title:name, project:z.string().max(4096),newFolder:z.string().trim().max(100).optional(),
+    providers:z.array(providerId).max(12).default([]) }, body=>{
+    if(!['claude','codex','both'].includes(body.mode)) requireProvider(db,body.mode)
+    const invited=body.mode==='both' ? [...new Set(body.providers)] : []
+    for (const id of invited) requireProvider(db,id)
     let project=body.project
     if(body.newFolder) {
       const child=body.newFolder
@@ -186,7 +215,12 @@ export async function start(options = {}) {
       try {mkdirSync(project,{mode:0o700})}
       catch(err) {check(false,err.code==='EEXIST'?'That folder already exists. Choose it directly or enter a different name.':'Could not create this project folder. Check the parent folder permissions.')}
     }
-    return {room:db.atomic(()=>db.create(body.mode,body.title,project))}
+    return {room:db.atomic(()=>{
+      const room=db.create(body.mode,body.title,project)
+      for(const id of invited) db.run('INSERT INTO members(room,handle,engine,role) VALUES(?,?,?,?)',
+        room,id,id,'Help with the project and review changes when asked.')
+      return room
+    })}
   })
   post('select', { room: idSchema }, ({ room }) => ({ room: db.select(room) }))
   post('rename', { room: idSchema, title: name.min(1) }, ({ room, title }) => {
@@ -256,6 +290,7 @@ export async function start(options = {}) {
   const inventory = { room:idSchema, agent:handle, fresh:z.boolean().optional() }
   async function directory(room,agent) {
     const c = db.room(room)
+    check(['claude','codex'].includes(db.engine(room,agent)), 'CLI skills and sandbox checks require a coding CLI.')
     return workDir(c.project,db.engine(room,agent),db.isolated(c.project))
   }
   post('sandbox',{room:idSchema},async ({room})=>{
@@ -276,10 +311,12 @@ export async function start(options = {}) {
       idle(room)
       compact(db,room,agent,latest,summary,restore)
     })
-  post('member',{room:idSchema,handle,engine:z.enum(['codex','claude']),role:z.string().trim().min(1).max(1800),
+  post('member',{room:idSchema,handle,engine:z.union([z.enum(['codex','claude']),providerId]),role:z.string().trim().min(1).max(1800),
     edit:z.boolean().optional(),active:z.boolean().default(true)},body=>{
     const {room,handle,engine,role,edit,active}=body
     check(db.room(room).mode==='both','Add teammates in a group chat.')
+    if(!['claude','codex'].includes(engine) && active) requireProvider(db,engine)
+    if(!['claude','codex'].includes(engine)) check(db.get('SELECT 1 FROM providers WHERE id=?',engine),'Choose a configured API model.')
     check(!['claude','codex','chatgpt','both','all','you','me','system','human','constructor','prototype','everyone','here'].includes(handle),'Choose another handle. This one is reserved.')
     const existing=db.members(room,true).find(item=>item.handle===handle)
     check(edit ? existing : !existing,edit?'Teammate unavailable.':'This handle is in use.',409)
@@ -298,8 +335,14 @@ export async function start(options = {}) {
   post('models',inventory,async ({room,agent,fresh})=>({
     models:await catalog(db.engine(room,agent),await directory(room,agent),'models',fresh)
   }))
-  post('choice',{ ...inventory,model:z.string().max(150),effort:z.string().max(32) },async ({room,agent,model,effort})=>{
-    await validateChoice(db.engine(room,agent),await directory(room,agent),model,effort)
+  post('choice',{ ...inventory,model:z.string().max(180),effort:z.string().max(32) },async ({room,agent,model,effort})=>{
+    const engine=db.engine(room,agent)
+    if (['claude','codex'].includes(engine)) await validateChoice(engine,await directory(room,agent),model,effort)
+    else {
+      const p=requireProvider(db,engine)
+      if(model) modelId.parse(model)
+      check((p.type==='deepseek' ? ['','off','low','high','max'] : ['','low','medium','high']).includes(effort),'Unsupported effort.')
+    }
     db.run('INSERT OR REPLACE INTO agent_settings(room,agent,model,effort) VALUES(?,?,?,?)',room,agent,model,effort)
   })
   post('search-mode', { room: idSchema, search: z.enum(['default','live','cached','disabled']) }, ({ room, search }) => {
@@ -349,6 +392,7 @@ export async function start(options = {}) {
     await dispatcher.stop(true)
     await stopped
     db.close()
+    lock.close()
   }
   return { origin, close, db, dispatcher, usage }
 }

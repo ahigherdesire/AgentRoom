@@ -1,4 +1,5 @@
 node_modules/
+dist/
 .agentroom/
 .worktrees/
 .env
@@ -6,6 +7,7 @@ node_modules/
 *.pem
 *.key
 *.pfx
+*.dpapi
 *.sqlite*
 credentials*.json
 .mcp.json

@@ -1,6 +1,6 @@
 {
   "name": "agentroom",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A private local workspace for Claude Code and Codex CLI conversations",
   "private": true,
   "type": "module",
@@ -10,6 +10,7 @@
   "scripts": {
     "browser:install": "playwright-core install chromium",
     "start": "node server.js",
+    "desktop:build": "powershell.exe -NoProfile -NonInteractive -File desktop/build.ps1",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "claude:usage": "node claude-usage.js --launch"
   },

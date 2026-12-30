@@ -107,17 +107,27 @@ export function dialogs({ getState, api, post, switchChat, toast }) {
 
   function newChat() {
     const room = getState().chat
-    const choices = ['claude','codex','both'].map(agent =>
+    const profiles=(getState().providers||[]).filter(p=>p.ready)
+    const choices = ['claude','codex','both',...profiles.map(p=>p.id)].map(agent =>
       '<label><input type="radio" name="mode" value="' + agent + '"' + (agent === 'both' ? ' checked' : '') + '>' +
       avatar(agent) + names[agent] + '</label>').join('')
     const reuse = !(room.example || /[\\/]chats[\\/][\da-f-]{36}$/.test(room.project))
     show('New chat', '<fieldset><legend>Chat with</legend><div class="modes">' + choices + '</div></fieldset>' +
+      (profiles.length ? '<div id="invite-apis"><label>Include API models</label>'+
+        profiles.map(p=>'<label class="box"><input type="checkbox" data-invite="'+p.id+'">@'+p.id+' · '+esc(p.model)+'</label>').join('')+
+        '<p class="hint">Tagged turns send conversation context to each selected provider. Charges may apply.</p></div>' :
+        '<button type="button" id="setup-apis" class="api-shortcut">'+icon('plus',16)+'Add DeepSeek or another API model</button>')+
       '<div><label for="chat-name">Chat name <span class="fine">Optional</span></label><input id="chat-name" name="title" maxlength="80" placeholder="Name from first message…" autocomplete="off"></div>' +
       projectField(reuse ? room.project : '', true) +
         '<div><label class="box"><input type="checkbox" id="make-folder">Create a new project folder here</label><div id="new-project" hidden><label for="folder-name">New folder name</label><input id="folder-name" name="newFolder" autocomplete="off" placeholder="my-project" maxlength="100" disabled><p class="hint">Choose the parent above. Existing folders are never overwritten.</p></div></div>', 'Create chat', async data => {
+        if(data.mode==='both') data.providers=[...$('fields').querySelectorAll('[data-invite]:checked')].map(el=>el.dataset.invite)
         const { room } = await api('create', data)
         await switchChat(room)
       })
+    if ($('setup-apis')) $('setup-apis').onclick=()=>$('providers').click()
+    for(const radio of $('fields').querySelectorAll('[name=mode]')) radio.onchange=()=>{
+      if($('invite-apis')) $('invite-apis').hidden=radio.value!=='both'
+    }
     $('make-folder').onchange=()=>{
       const enabled=$('make-folder').checked
       $('folder-name').disabled=$('new-project').hidden=!enabled

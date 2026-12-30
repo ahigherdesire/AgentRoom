@@ -5,6 +5,8 @@ import { join, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { apiBase } from '../lib/providers.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
@@ -80,6 +82,136 @@ test('each installation gets its own editable example under its data directory',
   } finally { db.close() }
 })
 
+async function providerFixture(t, respond) {
+  const calls = []
+  const server=createServer(async(req,res)=>{
+    const chunks=[]
+    for await (const part of req) chunks.push(part)
+    const body=chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null
+    const request={path:req.url,auth:req.headers.authorization,body}
+    calls.push(request)
+    res.setHeader('content-type','application/json')
+    if (req.url==='/v1/models') return res.end(JSON.stringify({data:[{id:'demo/test'}]}))
+    const message=respond(request)
+    res.end(JSON.stringify({choices:[{message}],usage:{prompt_tokens:23,completion_tokens:7,total_tokens:30}}))
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  return {calls,profile:{type:'compatible',id:'review',base:'http://127.0.0.1:'+server.address().port+'/v1',
+    model:'demo/test',tools:false,key:'private-'+randomUUID()}}
+}
+
+test('DeepSeek host is pinned and remote APIs require HTTPS without URL credentials', ()=>{
+  assert.equal(apiBase('deepseek','https://wrong.example'),'https://api.deepseek.com')
+  assert.equal(apiBase('compatible','https://example.org/v1/chat/completions/'),'https://example.org/v1')
+  for(const url of ['http://example.com','https://name:pass@example.org','https://example.org/?key=bad','file:///dev/null'])
+    assert.throws(()=>apiBase('compatible',url))
+})
+
+test('DeepSeek request uses the selected model and keeps tool reasoning out of history',async t=>{
+  const s=await setup(t)
+  const savedFetch=globalThis.fetch
+  const requests=[]
+  const secret='test-'+randomUUID()
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(!String(url).startsWith('https://')) return savedFetch(url,options)
+    const body=JSON.parse(options.body)
+    requests.push({url,auth:options.headers.Authorization,body})
+    return Response.json({choices:[{message:requests.length===1 ? {
+      reasoning_content:'private-fixture',tool_calls:[{id:'t1',type:'function',function:{name:'update_task',arguments:JSON.stringify({action:'add',text:'Review changes'})}}]
+    }:{content:'Completed the task.',reasoning_content:'private-fixture'}}],usage:{prompt_tokens:10,completion_tokens:12}})
+  })
+  await s.api('provider-save',{type:'deepseek',id:'deepseek',model:'deepseek-flash',tools:true,key:secret})
+  const {room}=await s.api('create',{mode:'deepseek',title:'',project:s.project})
+  await s.api('choice',{room,agent:'deepseek',model:'deepseek-v4-pro',effort:'high'})
+  await s.send('Add a task',room)
+  await s.idle()
+  assert.equal(requests.length,2)
+  assert.equal(requests[0].url,'https://api.deepseek.com/chat/completions')
+  assert.equal(requests[0].auth,'Bearer '+secret)
+  assert.equal(requests[0].body.model,'deepseek-v4-pro')
+  assert.equal(requests[0].body.reasoning_effort,'high')
+  assert.equal(requests[1].body.messages.at(-2).reasoning_content,'private-fixture')
+  const state=await s.api('state?room='+room)
+  assert.equal(state.tasks[0].text,'Review changes')
+  assert.equal(state.messages.at(-1).text,'Completed the task.')
+  assert.ok(!JSON.stringify(state).includes('private-fixture'))
+  assert.ok(!JSON.stringify(state).includes(secret))
+})
+
+test('compatible provider handles direct chats, groups, usage, per-chat models and key removal',async t=>{
+  const s=await setup(t)
+  const {calls,profile}=await providerFixture(t,()=>({content:'Verified.',reasoning_content:'hidden-test-data'}))
+  assert.equal((await s.http('provider-save',{...profile,id:'claude'})).status,400)
+  assert.deepEqual((await s.api('provider-models',profile)).models,['demo/test'])
+  await s.api('provider-save',profile)
+  const {room}=await s.api('create',{mode:'review',title:'Direct',project:s.project})
+  await s.api('choice',{room,agent:'review',model:'alternative',effort:'high'})
+  await s.send('read this',room)
+  await s.idle()
+  const state=await s.api('state?room='+room)
+  assert.equal(calls[1].path,'/v1/chat/completions')
+  assert.equal(calls[1].auth,'Bearer '+profile.key)
+  assert.equal(calls[1].body.model,'alternative')
+  assert.equal(calls[1].body.reasoning_effort,'high')
+  assert.equal(calls[1].body.tools,undefined)
+  assert.equal(state.messages.at(-1).text,'Verified.')
+  assert.equal(state.contexts.review.cumulative,30)
+  assert.ok(!JSON.stringify(state).includes(profile.key))
+  assert.ok(!JSON.stringify(state).includes('hidden-test-data'))
+  assert.ok(!JSON.stringify(s.db.all('SELECT * FROM providers')).includes(profile.key))
+  assert.equal((await s.http('provider-models',{...profile,key:'',base:profile.base+'/wrong'})).status,409)
+  const group=await s.api('create',{mode:'both',title:'Group',project:s.project,providers:['review']})
+  await s.send('note',group.room)
+  assert.equal(calls.length,2)
+  await s.send('@review please check',group.room)
+  await s.idle()
+  assert.equal(calls[2].body.model,profile.model)
+  assert.match(calls[2].body.messages.at(-1).content,/note/)
+  await s.api('provider-remove',{id:'review'})
+  assert.equal((await s.http('send',{room,text:'stop',client:randomUUID()})).status,409)
+  assert.equal(calls.length,3)
+})
+
+test('API file tools wait for approval, decline reads and write only within the chosen folder',async t=>{
+  const s=await setup(t)
+  const call=(name,args)=>({id:randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}})
+  const {calls,profile}=await providerFixture(t,({body})=>body.messages.length===2 ? {tool_calls:[
+    call('read_file',{path:'private.txt'}),call('write_file',{path:'../escape.txt',text:'bad'}),
+    call('write_file',{path:'approved.txt',text:'approved'}),call('update_task',{action:'add',text:'Verify file'})
+  ]} : {content:'Done.'})
+  writeFileSync(join(s.project,'private.txt'),'test-do-not-send')
+  await s.api('provider-save',{...profile,tools:true,key:''})
+  const {room}=await s.api('create',{mode:'review',title:'Tools',project:s.project})
+  await s.send('test tools',room)
+  for(const [expected,allow] of [['Send private',false],['Write approved',true]]) {
+    await until(()=>s.dispatcher.approvals.size>0)
+    const card=[...s.dispatcher.approvals.values()][0].view
+    assert.ok(card.title.startsWith(expected),card.title)
+    await s.api('approval',{room,id:card.id,allow})
+  }
+  await s.idle()
+  assert.equal(calls.length,2)
+  assert.ok(!JSON.stringify(calls[1].body).includes('test-do-not-send'))
+  assert.equal(readFileSync(join(s.project,'approved.txt'),'utf8'),'approved')
+  assert.throws(()=>readFileSync(join(s.project,'../escape.txt')))
+  assert.equal(s.db.tasks(room)[0].text,'Verify file')
+  assert.equal((await s.api('state?room='+room)).contexts.review.cumulative,60)
+})
+
+test('Windows protects an opt-in saved key and reuses it only for the saved profile',{skip:process.platform!=='win32'},async t=>{
+  const s=await setup(t)
+  const {profile,calls}=await providerFixture(t,()=>({content:'ok'}))
+  await s.api('provider-save',{...profile,remember:true})
+  const entry=s.db.get('SELECT * FROM providers WHERE id=?',profile.id)
+  const path=join(s.db.directory,'credentials','provider-'+entry.secret+'.dpapi')
+  assert.ok(!readFileSync(path).includes(profile.key))
+  await s.api('provider-models',{...profile,key:''})
+  assert.equal(calls[0].auth,'Bearer '+profile.key)
+  await s.api('provider-remove',{id:profile.id})
+  assert.throws(()=>readFileSync(path))
+})
 test('sidebar only includes a short preview of the latest message in each room', async t => {
   const s = await setup(t)
   const other = await s.api('create', { mode:'both', title:'Other', project:'' })
@@ -92,6 +224,45 @@ test('sidebar only includes a short preview of the latest message in each room',
   assert.ok(preview.lastTime > 0)
   assert.equal(state.chats.find(c => c.id === other.room).lastText, null)
   assert.deepEqual(state.messages, [])
+})
+
+test('desktop UI and socket require a session cookie, while scoped MCP still works', async t => {
+  const desktopKey = randomUUID()
+  const s = await setup(t, { desktopKey })
+  const cookie = 'AgentRoom' + new URL(s.origin).port + '=' + desktopKey
+  assert.equal((await fetch(s.origin)).status, 403)
+  assert.equal((await s.http('state')).status, 403)
+  assert.equal((await s.http('state', null, { cookie: cookie + 'extra' })).status, 403)
+  assert.equal((await s.http('state', null, { cookie })).status, 200)
+  const url = s.origin.replace('http', 'ws') + '/live'
+  const rejected = new WebSocket(url, {origin:s.origin})
+  await once(rejected, 'error')
+  const socket = new WebSocket(url, {origin:s.origin, headers:{cookie}})
+  await once(socket,'message')
+  socket.close()
+  const res = await s.http('send', { text:'@codex check-mcp',client:randomUUID() }, { cookie })
+  assert.ok(res.ok)
+  await s.idle()
+  assert.ok(s.db.tasks(s.room).some(task => task.done))
+})
+
+test('a second server cannot start crash recovery on an active database', async t => {
+  const s = await setup(t)
+  await assert.rejects(start({directory:s.db.directory, port:0}), /already using/)
+  await s.send('The first copy is still running')
+  assert.equal((await s.api('state')).messages.length,1)
+})
+
+test('a handoff to a queued teammate costs one turn and carries the handoff forward', async t => {
+  const seen = []
+  const s = await setup(t, { runner: async ({job,prompt}) => {
+    seen.push([job.agent,prompt])
+    return {text:job.agent === 'claude' ? '@codex verify the change' : 'verified'}
+  } })
+  await s.send('@both review')
+  await s.idle()
+  assert.deepEqual(seen.map(([agent])=>agent), ['claude','codex'])
+  assert.match(seen[1][1],/@codex verify the change/)
 })
 
 test('loopback, host/origin, API headers, WebSocket updates and duplicate sends', async t => {

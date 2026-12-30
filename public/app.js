@@ -1,4 +1,5 @@
 import { groupMembers } from './team.js'
+import { apiModels,providerFor } from './providers.js'
 import { agents, recipients, requestedSkill } from './routing.js'
 import { activity } from './activity.js'
 import { settings,choiceButtons } from './settings.js'
@@ -41,7 +42,8 @@ const drafts = new Map()
 const options = dialogs({ getState: () => state, api, post, switchChat, toast })
 
 const helpers={getState:()=>state,api,post,show:options.show,toast}
-const preferences=settings(helpers), contexts=contextPanel(helpers)
+const providers=apiModels(helpers)
+const preferences=settings({...helpers,providers}), contexts=contextPanel(helpers)
 const people=groupMembers({...helpers,preferences,contexts,mention:choose})
 const attachments=media({toast,room:()=>current,onChange:delivery}), browser=browserPane({...helpers,add:attachments.add,room:()=>current})
 $('connections').onclick=preferences.servers
@@ -150,7 +152,10 @@ function render(changed) {
   $('project').title = chat.project
   branchLabel(chat, local.length)
   $('title').textContent = title(chat)
-  applyTeam(state.members || [])
+  applyTeam(state.members || [],state.providers)
+  $('api-count').textContent=state.providers?.length || '+'
+  const directApi=providerFor(state,chat.mode)
+  $('pick-skill').hidden=$('tools').hidden=!!directApi
   chat.handles=(state.members||[]).filter(m=>m.active).map(m=>m.handle)
   delivery()
   $('team').hidden=$('manage-team').hidden=chat.mode!=='both'
@@ -422,7 +427,8 @@ let queryId=0, slash=false, skillMatch=''
 async function complete() {
   const ticket=++queryId
   const head = input.value.slice(0, input.selectionStart)
-  const skill = head.match(/^\s*(?:@([a-z][a-z0-9_-]{0,23})\s+)?[/$]([a-z0-9_:@.-]*)$/i)
+  let skill = head.match(/^\s*(?:@([a-z][a-z0-9_-]{0,23})\s+)?[/$]([a-z0-9_:@.-]*)$/i)
+  if (providerFor(state,skill?.[1] || state.chat.mode)) skill=null
   const match = state.chat.mode==='both' && head.match(/(?:^|\s)@([\w-]*)$/)
   slash=!!skill
   picked = 0

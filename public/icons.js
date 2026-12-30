@@ -53,14 +53,18 @@ export function icon(name, size = 20) {
 }
 
 let palette=new Map()
-export function applyTeam(members) {
+let deepseek=new Set()
+export function applyTeam(members,providers=[]) {
   palette=new Map(members.map((m,i)=>[m.handle,i%6]))
+  deepseek=new Set(providers.filter(p=>p.type==='deepseek').map(p=>p.id))
+  for (const m of members) if(deepseek.has(m.engine)) deepseek.add(m.handle)
 }
 export function memberColor(who) {
   return 'hue-'+(palette.get(who)??0)
 }
 
 export function avatar(who, small = false) {
+  if (deepseek.has(who)) return '<span aria-hidden="true" class="avatar deepseek'+(small?' mini':'')+'"><img alt="" src="/vendor/deepseek.svg"></span>'
   if (who === 'both') return '<span class="pair" aria-hidden="true">' + avatar('claude') + avatar('codex') + '</span>'
   if (!['claude','codex'].includes(who) && /^[a-z][a-z0-9_-]{0,23}$/.test(who)) {
     if (who==='all') return '<span class="symbol">'+icon('group',18)+'</span>'

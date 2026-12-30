@@ -1,0 +1,15 @@
+AgentRoom desktop distribution
+
+The runtime directory contains Node-LICENSE.txt, WebView2-LICENSE.txt and
+WebView2-NOTICE.txt for the redistributed Node.js runtime and Microsoft
+WebView2 libraries.
+
+The bundled, unmodified OpenAI Codex CLI is distributed under Apache-2.0.
+See Apache-2.0.txt and https://github.com/openai/codex for the source.
+Each npm dependency is listed in package-lock.json. Package metadata and
+license files are included in node_modules. The Geist fonts include the
+SIL Open Font License. Brand icons are from @lobehub/icons-static-svg.
+Product names and trademarks belong to their respective owners.
+
+AgentRoom is an independent application. Claude Code and the Microsoft
+Edge WebView2 Runtime are installed separately.

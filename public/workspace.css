@@ -5,7 +5,35 @@ main::before {opacity:.048}
 .avatar.claude { color:#fff5ee; background:#ce6843; }
 .avatar.codex { color:#15181b; background:#e8eeef; }
 .avatar.codex i { mask-image:url('/vendor/openai.svg'); }
-#connections { padding:10px 7px; margin:0 0 10px; width:100%; gap:10px; justify-content:flex-start; color:var(--sub); font-size:13px; flex-shrink:0; }
+#connections { padding:10px 7px; margin:0; width:100%; gap:10px; justify-content:flex-start; color:var(--sub); font-size:13px; flex-shrink:0; }
+#providers {padding:9px 7px;margin-bottom:10px;gap:10px;justify-content:flex-start;color:var(--sub);font-size:13px;flex-shrink:0}
+#providers:hover,.profile:hover {background:#ffffff0e;color:var(--ink)}
+#api-count {font-size:12px;color:var(--muted)}
+.api-shortcut {color:var(--green);font-size:13px;min-height:28px}
+.avatar.deepseek {background:#f3f7ff}
+.avatar.deepseek img {width:78%;height:78%}
+.profiles {display:grid;gap:4px}
+.profile {display:flex;padding:12px 8px;text-align:left;gap:11px}
+.profile > span:nth-child(2) {display:grid}
+.profile b {font-size:14px;font-weight:550}
+.profile .push {white-space:nowrap}
+.types {display:flex;gap:4px;background:#121619;padding:4px;border-radius:11px}
+.types button {flex:1;gap:7px;min-height:39px;font-size:13px;color:var(--muted)}
+.types button[aria-pressed=true] {background:#2b3238;color:var(--ink);box-shadow:0 1px 4px #0003}
+.types img {width:22px}
+.types button:disabled {cursor:default}
+#fields .remember,#invite-apis .box {font-size:13px;margin-top:10px}
+#fields .modes label,#invite-apis {overflow-wrap:anywhere}
+#model-result:empty {display:none}
+#fetch-models {white-space:nowrap;flex:none}
+#dialog:has(#api-id) #fields > * + * {margin-top:13px}
+#dialog[open]:has(#api-id),#dialog:has(#api-id) form {display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#dialog:has(#api-id) #fields {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:5px 9px 5px 5px;margin:-5px -9px -5px -5px}
+#dialog:has(#api-id) footer {margin-top:16px;padding-top:14px;border-top:1px solid var(--edge)}
+#dialog:has(#api-id) header,#dialog:has(#api-id) footer {flex-shrink:0}
+#dialog:has(#api-id) .error {max-height:14dvh;overflow:auto;flex-shrink:0}
+#base-url[readonly] {color:var(--muted)}
+@media(max-height:800px){#providers {padding-block:5px;margin-bottom:5px}}
 #connections:hover, #open-preview:hover, #context:hover, #open-preview[aria-expanded=true], #pick-skill:hover, .choice:hover, .msg-actions button:hover {background:#ffffff0e;color:var(--ink)}
 #connector-count {font-size:12px; font-variant-numeric:tabular-nums;color:var(--muted)}
 .top {gap:11px}
@@ -261,7 +289,7 @@ main::before {opacity:.048}
 .modes.engines .avatar {width:24px;height:24px}
 .handle {position:relative}
 .handle > svg {position:absolute;left:11px;color:var(--muted)}
-#handle {padding-left:34px;text-transform:lowercase}
+#handle,#api-id {padding-left:34px;text-transform:lowercase}
 #new-project {margin-top:10px}
 #dialog:has(.people-list) {width:min(530px,96vw)}
 @container chat (max-width:950px) {

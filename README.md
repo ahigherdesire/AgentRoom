@@ -1,14 +1,39 @@
 # AgentRoom
 
-AgentRoom puts **Claude Code** and **Codex CLI** in a group chat on [localhost:3456](http://localhost:3456). Ask one agent to make a change, tag the other for review, and inspect the files or test the site beside the conversation. Direct chats work too.
+AgentRoom is a Windows app for working on a software project with **Claude Code**, **Codex CLI**, **DeepSeek** and other models that support OpenAI-compatible Chat Completions. Ask one agent to make a change, tag another for review, and inspect the files or test the site beside the conversation. Direct chats work too.
 
-AgentRoom uses your existing CLI subscriptions. No API keys, desktop chat clients or frontend build are required. Chats and images stay in a local SQLite database. The CLIs send prompts and relevant project context to their model providers when you request a turn.
+[**Download AgentRoom.exe for Windows x64**](https://github.com/ahigherdesire/AgentRoom/releases/latest/download/AgentRoom.exe) · [Releases and checksums](https://github.com/ahigherdesire/AgentRoom/releases) · [Connect an API model](#connect-an-api-model)
+
+Claude Code and Codex CLI use your existing CLI sign-ins without API keys. Additional providers use their own credentials and billing. Conversations and images are stored in a local SQLite database. Model calls send the relevant context to the selected provider.
 
 ![Example chat with a shared task board, a code proposal and a file diff](docs/preview.png)
 
 *The example conversation and usage readings above come from the test setup.*
 
-## Run from a clone
+## Windows app
+
+Download and open **AgentRoom.exe**. The executable includes Node.js, Codex CLI and the web interface. It starts a native window, unpacks a private runtime on first launch and shuts down the service when the window closes. No browser tab, terminal window or npm install is required. This build is unsigned.
+
+Use 64-bit Windows with .NET Framework 4.8 and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to use Claude and [Git](https://git-scm.com/downloads) for Git features. The separate site preview uses Edge or Chrome. Existing CLI logins work across projects. For a first-time sign-in, run `claude auth login` or `codex login` from the corresponding CLI. The bundled Codex entry point also works from PowerShell after starting AgentRoom once.
+
+```powershell
+$runtime = Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\AgentRoom\runtime" -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+& "$($runtime.FullName)\node.exe" "$($runtime.FullName)\node_modules\@openai\codex\bin\codex.js" login
+```
+
+The desktop app uses an internal loopback port chosen at startup. The interface and its sockets require the window's private session cookie. Coding agents receive separate per-turn MCP links. Desktop data defaults to `%LOCALAPPDATA%\AgentRoom\Data`. To reuse an existing installation, close the server and put the absolute path to its `.agentroom` directory in `%LOCALAPPDATA%\AgentRoom\data-location.txt`. The `AGENTROOM_DATA` environment variable takes precedence. Only one running copy can use a data directory at a time.
+
+## Connect an API model
+
+1. Open **API models** in the sidebar. Choose **DeepSeek** or **OpenAI compatible**. Pick a chat handle such as `deepseek` or `reviewer`.
+2. For DeepSeek, enter your key and select a [DeepSeek model ID](https://api-docs.deepseek.com/). For compatible services, enter the base URL up to the version prefix, for example `https://api.openai.com/v1` or `http://localhost:11434/v1`. AgentRoom calls `/chat/completions`. HTTP and keyless access are limited to loopback endpoints.
+3. Choose **List models** or type the exact model ID. Listing calls the provider's `/models` endpoint and sends no chat messages. A provider can support chat without listing models. Keys stay in server memory by default. On Windows you can save one using your Windows account's data protection. Protected keys are stored separately under `credentials` in the data directory. **Disconnect and forget key** removes the local credential. Revoke a key with the issuer if necessary.
+4. **Enable project tools** only for models with function calling. A tool-enabled model can update tasks. You review each folder listing, file read and proposed write before approval. Changes are limited to small UTF-8 files in existing project folders and the full change appears in chat. Isolated worktree mode allows API models to inspect the main project with approval and disables API writes. CLI skills, MCP servers, native subagents and shell commands belong to the coding CLIs.
+5. Choose **Save model**. Open **New chat** for a direct chat or check the profile under **Include API models** in a group. In existing groups choose **Team → Add teammate**. Use `@deepseek` or your chosen handle. `@all` includes active API teammates. `@both` reaches the two coding CLIs. Agent-initiated handoffs involving an API require approval.
+
+A tagged turn sends the current request, recent room context, task board, saved notes and attached or quoted images to that profile's URL. API requests can incur separate charges, including tool follow-ups. The model control changes the model and optional effort for one chat. Leave effort at its default when unsupported. The context panel displays usage when reported. Native provider protocols that do not implement Chat Completions need a compatible endpoint.
+
+## Run the web version from source
 
 With Node.js 24.2 or newer and Git installed, open a terminal in the repository and run the following commands.
 
@@ -19,7 +44,7 @@ npm start
 
 Open [localhost:3456](http://localhost:3456) and choose **New chat**. Select a trusted project folder, then try `@both Review this project and suggest one small improvement. Wait for approval before editing.` See [CLI sign-in](#one-time-cli-sign-in) if an agent is offline.
 
-## Start on Windows
+### Windows web launcher
 
 Install [Node.js 24.2 or newer](https://nodejs.org/en/download), [Git](https://git-scm.com/downloads) and a current [Claude Code CLI](https://code.claude.com/docs/en/setup). The npm install includes a standalone Codex CLI on supported platforms.
 
@@ -50,7 +75,7 @@ node node_modules/@openai/codex/bin/codex.js login
 
 The second command uses the standalone Codex package. If you used `npm install --omit=optional` and have your own Codex CLI, use `codex login`. Check with `claude auth status` or `node node_modules/@openai/codex/bin/codex.js login status`. Click the refresh button next to **Agents & usage**.
 
-The app removes common API key variables from child environments and checks CLI login status. Organization settings, custom provider configuration, login availability and subscription limits still apply. AgentRoom only invokes the CLIs. It never asks you to paste a key or extracts login tokens. The web interface and database run locally. A coding turn sends the prompt and any context the CLI uses to the corresponding model provider, just as a terminal turn would.
+The app removes common API key variables from coding CLI child environments and checks CLI login status. Organization settings, provider configuration, login availability and subscription limits still apply. Only the optional API profiles use keys entered in AgentRoom.
 
 ## Your first chat
 
@@ -160,7 +185,7 @@ Click an agent in the sidebar for account readings, reset times and local token 
 
 **Normal use requires no registration.** AgentRoom starts its own Streamable HTTP MCP endpoint and supplies a per-turn URL to each coding process. The URL binds the agent to its chat and expires when it stops. An agent can submit a single final MCP reply during that turn. Otherwise the final CLI response becomes a chat bubble. Codex turn diffs appear automatically when the CLI emits them.
 
-To connect separately launched terminal sessions, first start AgentRoom and select the desired group chat in the browser. Then run each of the following commands once **from the AgentRoom folder**. These work in PowerShell and POSIX shells.
+To connect separately launched terminal sessions, start the web version and select the desired group chat in the browser. Then run each of the following commands once **from the AgentRoom folder**. These work in PowerShell and POSIX shells.
 
 ```sh
 claude mcp add --scope user --transport http agentroom "$(node mcp-server.js claude)"
@@ -194,10 +219,22 @@ Chat history, images, members, task boards, model choices, project connections, 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3456` | Loopback port. Use the same value when registering MCP. |
-| `AGENTROOM_DATA` | `.agentroom` under the app folder | Private database and chat directories. Use an absolute path. |
+| `AGENTROOM_DATA` | `.agentroom` under the source folder or the desktop data location above | Private database and chat directories. Use an absolute path. |
 | `AGENTROOM_PROJECT` | Bundled example | Absolute project folder for an empty initial group on first launch. |
 | `AGENTROOM_CLAUDE_BIN` | PATH or ~/.local/bin | Absolute CLI executable or Node entry file. |
 | `AGENTROOM_CODEX_BIN` | Local Codex package, then PATH | Absolute CLI executable or Node entry file. |
 | `AGENTROOM_CODEX_MODE` | Interactive app-server | Set to `exec` for `codex exec --json` if you need batch mode. It cannot present interactive Codex permission requests. |
 
 For diagnostics run `npm test`. The suite uses temporary folders, real local Git worktrees and simulated coding processes. It exercises the server, WebSocket updates, MCP tools, scheduling, approval decisions, cancellation, usage and persistence without model calls. No changes to your project or CLI registration are needed for these tests.
+
+## Build the Windows executable
+
+From the project directory on Windows x64 with Node.js 24.2+, npm, Windows PowerShell and .NET Framework 4.8 installed, run the following commands.
+
+```powershell
+npm.cmd run desktop:build
+$check = Start-Process -FilePath .\dist\AgentRoom.exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
+$check.ExitCode
+```
+
+The builder checks hashes for the pinned Node.js and WebView2 downloads, installs dependencies from the lockfile in a clean directory and packages the application files listed in `desktop/build.ps1`. The outputs are `dist/AgentRoom.exe` and `dist/AgentRoom.exe.sha256`. The self-test runs in a temporary data folder and returns zero on success. It checks that the native UI opens, the task board and file viewer work, and the API setup form loads.
